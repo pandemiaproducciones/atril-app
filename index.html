@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <!-- Se permite el zoom: si algo se ve mal, el usuario siempre puede alejar -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>ATRIL DIGITAL v13.5</title>
+    <title>ATRIL DIGITAL v13.6</title>
 
     <!-- PWA META TAGS -->
     <meta name="theme-color" content="#0f172a">
@@ -95,7 +95,7 @@
             <img src="logo.png" alt="Atril Digital" class="logo" width="160" height="160" onerror="this.style.display='none'">
             <div class="flex items-center justify-center gap-2 mb-1">
                 <h1 class="text-2xl font-bold uppercase tracking-tighter">ATRIL DIGITAL</h1>
-                <span class="bg-slate-900 text-white text-[9px] px-2 py-0.5 rounded-full font-bold uppercase tracking-widest">v13.5</span>
+                <span class="bg-slate-900 text-white text-[9px] px-2 py-0.5 rounded-full font-bold uppercase tracking-widest">v13.6</span>
             </div>
             <p class="text-slate-400 text-[11px] mb-8 font-semibold tracking-widest uppercase">SISTEMA INTEGRAL DE AGRUPACIONES</p>
             <form id="login-form" class="space-y-3" autocomplete="on">
@@ -122,6 +122,12 @@
             <span class="block text-[11px] font-semibold mt-1 underline">TOCA AQUÍ PARA CONTINUAR</span>
         </button>
 
+        <button id="alert-banner" data-nav="screen-alertas" class="hidden w-full bg-red-50 border border-red-100 text-red-600 p-4 rounded-2xl text-left">
+            <span class="block text-[10px] font-bold uppercase tracking-widest">⚠️ ALERTA DE AUSENCIAS</span>
+            <span id="alert-text" class="block text-[13px] font-bold uppercase mt-1"></span>
+            <span class="block text-[11px] font-semibold mt-1 underline">TOCA AQUÍ PARA VER</span>
+        </button>
+
         <button data-nav="screen-activity-menu" class="w-full bg-white p-6 rounded-2xl shadow-sm border flex justify-between items-center">
             <span class="font-bold text-[15px] uppercase text-slate-700">ASISTENCIA</span>
             <div class="w-10 h-10 bg-slate-50 rounded-full flex items-center justify-center text-xl">📋</div>
@@ -140,6 +146,14 @@
         </button>
         <button data-act="refresh" class="w-full text-center text-[11px] font-bold text-slate-400 uppercase tracking-widest py-4">↻ ACTUALIZAR DATOS</button>
         <p id="sync-info" class="text-center text-[10px] font-semibold text-slate-300 uppercase"></p>
+    </div>
+
+    <!-- ALERTAS DE AUSENCIAS -->
+    <div id="screen-alertas" class="screen hidden p-6 max-w-md mx-auto pb-20">
+        <button data-nav="screen-menu" class="text-slate-400 font-bold mb-6 text-[12px] uppercase tracking-widest">← VOLVER AL MENÚ</button>
+        <h2 class="text-xl font-bold uppercase text-slate-900 mb-2">ALERTAS DE AUSENCIAS</h2>
+        <p id="alertas-sub" class="text-[11px] font-bold text-slate-400 uppercase mb-6"></p>
+        <div id="alertas-list" class="space-y-3"></div>
     </div>
 
     <!-- SUB-MENÚ ESTUDIANTES -->
@@ -403,10 +417,11 @@
     //  CONFIGURACIÓN
     // =====================================================================
     const MOTOR_URL = "https://script.google.com/macros/s/AKfycby8yhGP8kzOanc3WYWunInGWEV1M4qYdCKiC9PU1EVEIIJhqrH_9nN8rHQ3750Fm25kwA/exec";
-    const VER = "v13.5";
+    const VER = "v13.6";
     const KEY_SESSION = 'atril_session';
     const KEY_PEND = 'atril_pendiente';
     const ESTADOS = ['PRESENTE', 'AUSENTE', 'RETARDO', 'EXCUSA'];
+    const UMBRAL_AUSENCIAS = 2; // la alerta aparece desde la 2.ª ausencia del mes
     const DIAS_KEYS = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
     const SECCIONES = {
         Maderas: ["flauta", "piccolo", "flautin", "oboe", "corno ingles", "fagot", "clarinete requinto", "clarinete soprano", "clarinete", "clarinete alto", "clarinete bajo", "saxofon soprano", "saxofon alto", "saxofon tenor", "saxofon baritono"],
@@ -536,7 +551,8 @@
         const target = $(id);
         target.classList.remove('hidden');
         window.scrollTo(0, 0);
-        if (id === 'screen-menu') pintarPendiente();
+        if (id === 'screen-menu') { pintarPendiente(); pintarAlertas(); }
+        if (id === 'screen-alertas') renderAlertas();
         if (id === 'screen-activity') { $('event-date').value = hoyLocal(); toggleEventDesc(); }
         if (id === 'screen-horario') { if (!session.horario || !session.horario.length) session.horario = [{ hora: "HORA 1" }]; buildHorarioTable(); }
         if (id === 'screen-directory') filterDirectory();
@@ -594,6 +610,7 @@
                 session.sync = new Date().toISOString();
                 guardarSesion();
                 restore();
+                cargarAlertas();
                 if (!silencioso) loader(false);
                 return true;
             }
@@ -1141,7 +1158,7 @@
         const data = Object.entries(marks).map(([musico, estado]) => ({ fecha: m.date, tipo_actividad: m.type, nombre_actividad: m.act, proceso: m.process, musico, estado }));
         try {
             const res = await api({ action: 'saveAsistencia', sheetId: session.sheetId, asistencia: data });
-            if (res.success) { pend = null; guardarPend(); aviso("¡ASISTENCIA GUARDADA!", 'ok'); nav('screen-menu'); }
+            if (res.success) { pend = null; guardarPend(); aviso("¡ASISTENCIA GUARDADA!", 'ok'); nav('screen-menu'); cargarAlertas(); }
             else aviso("NO SE GUARDÓ: " + errTxt(res, "ERROR") + ". TUS MARCACIONES SIGUEN EN EL CELULAR.", 'error');
         } catch (e) { aviso("SIN CONEXIÓN. TUS MARCACIONES SIGUEN GUARDADAS EN EL CELULAR, INTENTA DE NUEVO.", 'error'); }
         loader(false);
@@ -1238,6 +1255,87 @@
     }
 
     // =====================================================================
+    //  ALERTAS DE AUSENCIAS
+    // =====================================================================
+    let alertas = [], alertasMes = '';
+
+    async function cargarAlertas() {
+        if (!session.sheetId) return;
+        try {
+            const d = await api({ action: 'getAlertas', sheetId: session.sheetId, umbral: UMBRAL_AUSENCIAS }, 'GET');
+            if (d.success) { alertas = d.alertas || []; alertasMes = d.mes || ''; }
+            else alertas = []; // el programa de Google todavía no tiene alertas
+        } catch (e) { /* sin conexión: se deja como estaba */ }
+        pintarAlertas();
+        if (!$('screen-alertas').classList.contains('hidden')) renderAlertas();
+    }
+
+    function pintarAlertas() {
+        const pendientes = alertas.filter(a => !a.avisado).length;
+        $('alert-banner').classList.toggle('hidden', !pendientes);
+        if (pendientes) $('alert-text').textContent = `${pendientes} ${pendientes === 1 ? 'ESTUDIANTE CON' : 'ESTUDIANTES CON'} ${UMBRAL_AUSENCIAS} O MÁS AUSENCIAS ESTE MES`;
+    }
+
+    const estudianteDe = musico => session.master.find(m => norm(nombreDe(m)) === norm(musico));
+    function fechasTexto(fechas) {
+        const dias = fechas.map(f => Number(String(f).slice(8, 10)));
+        const mes = MESES[Number(String(fechas[0] || '').slice(5, 7)) - 1] || '';
+        const lista = dias.length > 1 ? dias.slice(0, -1).join(', ') + ' y ' + dias.at(-1) : String(dias[0] || '');
+        return `${lista} de ${mes.toLowerCase()}`;
+    }
+
+    function renderAlertas() {
+        const box = $('alertas-list');
+        const nMes = Number(alertasMes.slice(5, 7));
+        $('alertas-sub').textContent = `${nMes ? MESES[nMes - 1] + ' ' + alertasMes.slice(0, 4) + ' · ' : ''}${UMBRAL_AUSENCIAS} O MÁS AUSENCIAS (LAS EXCUSAS NO CUENTAN)`;
+        if (!alertas.length) { box.innerHTML = `<p class="text-center text-slate-400 text-[11px] mt-10 font-bold uppercase">NO HAY ALERTAS ESTE MES 🎉</p>`; return; }
+        box.innerHTML = alertas.map((a, i) => {
+            const m = estudianteDe(a.musico) || {};
+            const acud = S(m.acudiente), tel = S(m.telefono_acud) || S(m.telefono);
+            const fechaAv = S(a.fechaAviso).replace(/'/g, '');
+            return `<div class="bg-white p-4 rounded-2xl border ${a.avisado ? 'border-slate-100' : 'border-red-100'} shadow-sm" style="${a.avisado ? 'opacity:.65' : ''}">
+                <div class="flex justify-between items-start gap-2">
+                    <div class="min-w-0"><p class="font-bold text-[13px] text-slate-800">${esc(m.nombres ? nombreDe(m) : a.musico)}</p>
+                    <p class="text-[10px] font-bold text-slate-400 mt-0.5 uppercase">${esc(m.instrumento || '')}${m.proceso ? ' • ' + esc(m.proceso) : ''}</p></div>
+                    <div class="bg-red-50 text-red-600 text-[11px] font-bold px-2 py-1 rounded-lg uppercase shrink-0">${a.ausencias} AUSENCIAS</div>
+                </div>
+                <p class="text-[11px] font-semibold text-slate-600 mt-3">Faltó el ${esc(fechasTexto(a.fechas))}.</p>
+                <p class="text-[10px] font-bold text-slate-400 mt-1 uppercase">ACUDIENTE: ${esc(acud || 'SIN REGISTRAR')}${tel ? ' • ' + esc(tel) : ' • SIN TELÉFONO'}</p>
+                ${a.avisado
+                    ? `<p class="text-[11px] font-bold text-green-600 uppercase mt-3">✔ AVISADO${fechaAv ? ' EL ' + esc(fechaBonita(fechaAv)) : ''}</p>`
+                    : `<div class="grid grid-cols-2 gap-2 mt-3">
+                        <button data-act="wa-alerta" data-i="${i}" class="bg-green-600 text-white rounded-xl font-bold uppercase text-[11px]" style="padding:12px">WHATSAPP 📲</button>
+                        <button data-act="avisado" data-i="${i}" class="bg-slate-50 text-slate-600 border border-slate-200 rounded-xl font-bold uppercase text-[11px]" style="padding:12px">MARCAR AVISADO</button>
+                       </div>`}
+            </div>`;
+        }).join('');
+    }
+
+    function waAlerta(a) {
+        if (!a) return;
+        const m = estudianteDe(a.musico) || {};
+        const nombre = m.nombres ? nombreDe(m) : a.musico;
+        const acud = S(m.acudiente);
+        let num = (S(m.telefono_acud) || S(m.telefono)).replace(/\D/g, '');
+        if (num.length === 10) num = '57' + num;
+        const texto = `Buenas, ${acud || 'acudiente de ' + nombre}. Le escribe el director de la ${S(session.banda)}. ` +
+            `${nombre} ha faltado a ${a.ausencias} actividades de la banda este mes (${fechasTexto(a.fechas)}). ` +
+            `¿Nos puede contar si pasa algo? Quedo atento.`;
+        window.open(`https://wa.me/${num}?text=${encodeURIComponent(texto)}`, '_blank');
+    }
+
+    async function marcarAvisado(a) {
+        if (!a) return;
+        loader(true, "GUARDANDO...");
+        try {
+            const res = await api({ action: 'marcarAvisado', sheetId: session.sheetId, mes: alertasMes, musico: a.musico, ausencias: a.ausencias });
+            if (res.success) { a.avisado = true; a.fechaAviso = hoyLocal(); renderAlertas(); pintarAlertas(); aviso("MARCADO COMO AVISADO", 'ok'); }
+            else aviso("ERROR: " + errTxt(res, "NO SE PUDO GUARDAR"), 'error');
+        } catch (e) { aviso("ERROR DE CONEXIÓN", 'error'); }
+        loader(false);
+    }
+
+    // =====================================================================
     //  BOTONES (un solo "escuchador" para toda la app)
     // =====================================================================
     const ACCIONES = {
@@ -1268,7 +1366,9 @@
         'finalize': finalize,
         'wa-report': generateWAReport,
         'get-report': getReport,
-        'wa-stats': generateStatsWA
+        'wa-stats': generateStatsWA,
+        'wa-alerta': b => waAlerta(alertas[b.dataset.i]),
+        'avisado': b => marcarAvisado(alertas[b.dataset.i])
     };
 
     document.addEventListener('click', e => {
