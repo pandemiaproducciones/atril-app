@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <!-- Se permite el zoom: si algo se ve mal, el usuario siempre puede alejar -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>ATRIL DIGITAL v13.4</title>
+    <title>ATRIL DIGITAL v13.5</title>
 
     <!-- PWA META TAGS -->
     <meta name="theme-color" content="#0f172a">
@@ -95,7 +95,7 @@
             <img src="logo.png" alt="Atril Digital" class="logo" width="160" height="160" onerror="this.style.display='none'">
             <div class="flex items-center justify-center gap-2 mb-1">
                 <h1 class="text-2xl font-bold uppercase tracking-tighter">ATRIL DIGITAL</h1>
-                <span class="bg-slate-900 text-white text-[9px] px-2 py-0.5 rounded-full font-bold uppercase tracking-widest">v13.4</span>
+                <span class="bg-slate-900 text-white text-[9px] px-2 py-0.5 rounded-full font-bold uppercase tracking-widest">v13.5</span>
             </div>
             <p class="text-slate-400 text-[11px] mb-8 font-semibold tracking-widest uppercase">SISTEMA INTEGRAL DE AGRUPACIONES</p>
             <form id="login-form" class="space-y-3" autocomplete="on">
@@ -215,7 +215,7 @@
                 <div class="flex flex-col min-w-0"><label for="add-documento" class="text-[10px] font-bold text-slate-400 mb-1 uppercase tracking-tighter">DOCUMENTO</label><input type="text" inputmode="numeric" id="add-documento" placeholder="NÚMERO" class="input-std"></div>
                 <div class="flex flex-col min-w-0"><label for="add-fecha_nacimiento" class="text-[10px] font-bold text-slate-400 mb-1 uppercase tracking-tighter">FECHA NACIMIENTO</label><input type="date" id="add-fecha_nacimiento" class="input-std text-[14px]"></div>
             </div>
-            <select id="add-proceso" class="select-std"></select>
+            <div><p class="text-[10px] font-bold text-slate-400 uppercase mb-2 tracking-widest">PROCESOS (PUEDES ESCOGER VARIOS)</p><div id="add-proceso" class="grid grid-cols-2 gap-2"></div></div>
             <select id="add-instrumento" class="select-std"></select>
             <select id="add-grado" class="select-std"></select>
             <button data-act="toggle-acud" class="w-full text-center text-[11px] font-bold text-slate-400 uppercase tracking-widest py-2">+ ¿AGREGAR ACUDIENTE?</button>
@@ -403,7 +403,7 @@
     //  CONFIGURACIÓN
     // =====================================================================
     const MOTOR_URL = "https://script.google.com/macros/s/AKfycby8yhGP8kzOanc3WYWunInGWEV1M4qYdCKiC9PU1EVEIIJhqrH_9nN8rHQ3750Fm25kwA/exec";
-    const VER = "v13.4";
+    const VER = "v13.5";
     const KEY_SESSION = 'atril_session';
     const KEY_PEND = 'atril_pendiente';
     const ESTADOS = ['PRESENTE', 'AUSENTE', 'RETARDO', 'EXCUSA'];
@@ -425,6 +425,9 @@
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const S = v => String(v ?? '').trim();
     const nombreDe = m => `${S(m.nombres)} ${S(m.apellidos)}`.trim();
+    // Un estudiante puede estar en varios procesos: se guardan separados por coma ("Banda titular, Banda infantil")
+    const procesosDe = m => S(m.proceso).split(/[,;]/).map(x => x.trim()).filter(Boolean);
+    const enProceso = (m, p) => procesosDe(m).some(x => norm(x) === norm(p));
     const hoyLocal = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
     const fechaBonita = iso => { const p = String(iso || '').split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso; };
 
@@ -617,9 +620,9 @@
         const cfg = session.config || {};
         const procesos = cfg.proceso || [];
         $('process-buttons').innerHTML = procesos.length
-            ? procesos.map((p, i) => `<button data-act="proc" data-i="${i}" class="w-full p-6 bg-white rounded-2xl shadow-sm border font-bold text-left uppercase text-[13px] text-slate-700">${esc(p)} <span class="text-slate-300 text-[11px] float-right">${session.master.filter(m => norm(m.proceso) === norm(p)).length} INTEGRANTES</span></button>`).join('')
+            ? procesos.map((p, i) => `<button data-act="proc" data-i="${i}" class="w-full p-6 bg-white rounded-2xl shadow-sm border font-bold text-left uppercase text-[13px] text-slate-700">${esc(p)} <span class="text-slate-300 text-[11px] float-right">${session.master.filter(m => enProceso(m, p)).length} INTEGRANTES</span></button>`).join('')
             : `<p class="text-center text-slate-400 text-[11px] font-bold uppercase py-10">NO HAY PROCESOS CONFIGURADOS</p>`;
-        $('add-proceso').innerHTML = opciones(procesos, 'PROCESO');
+        renderProcChips();
         $('add-instrumento').innerHTML = opciones(cfg.instrumento, 'INSTRUMENTO');
         $('add-grado').innerHTML = opciones(cfg.grado, 'GRADO');
         $('inv-instrumento-select').innerHTML = opciones(cfg.instrumento, 'SELECCIONE INSTRUMENTO') + `<option value="OTRO">🔵 OTRO (ESCRIBIR MANUAL)...</option>`;
@@ -650,6 +653,23 @@
         sel.value = opt.value;
     }
 
+    // Botones para escoger uno o varios procesos en la ficha del estudiante
+    let procSel = [];
+    function renderProcChips() {
+        const base = (session.config && session.config.proceso) || [];
+        const todos = [...base];
+        procSel.forEach(p => { if (!todos.some(x => norm(x) === norm(p))) todos.push(p); });
+        $('add-proceso').innerHTML = todos.map(p => {
+            const on = procSel.some(x => norm(x) === norm(p));
+            return `<button type="button" data-act="toggle-proc" data-p="${esc(p)}" class="btn-status border ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-400 border-slate-50'}" style="font-size:11px;padding:14px 6px">${on ? '✔ ' : ''}${esc(p)}</button>`;
+        }).join('');
+    }
+    function toggleProc(p) {
+        const i = procSel.findIndex(x => norm(x) === norm(p));
+        if (i > -1) procSel.splice(i, 1); else procSel.push(p);
+        renderProcChips();
+    }
+
     function prepareNewStudent() {
         editStudent = null;
         $('form-title').textContent = "NUEVO INTEGRANTE";
@@ -660,6 +680,7 @@
         document.querySelectorAll('#screen-form-student input').forEach(i => i.value = "");
         document.querySelectorAll('#screen-form-student select').forEach(s => s.selectedIndex = 0);
         $('acudiente-box').classList.add('hidden');
+        procSel = []; renderProcChips();
         nav('screen-form-student');
     }
 
@@ -711,7 +732,7 @@
         $('add-telefono').value = S(m.telefono); $('add-eps').value = S(m.eps);
         $('add-documento').value = S(m.documento);
         $('add-fecha_nacimiento').value = aFechaInput(m.fecha_nacimiento);
-        setSelect('add-proceso', m.proceso); setSelect('add-instrumento', m.instrumento); setSelect('add-grado', m.grado);
+        procSel = procesosDe(m); renderProcChips(); setSelect('add-instrumento', m.instrumento); setSelect('add-grado', m.grado);
         $('add-acudiente-nombre').value = S(m.acudiente); $('add-acudiente-telefono').value = S(m.telefono_acud);
         $('acudiente-box').classList.toggle('hidden', !(m.acudiente || m.telefono_acud));
         nav('screen-form-student');
@@ -735,14 +756,14 @@
         const d = {
             nombres: $('add-nombres').value.trim(), apellidos: $('add-apellidos').value.trim(),
             telefono: $('add-telefono').value.trim(), documento: $('add-documento').value.trim(),
-            fecha_nacimiento: $('add-fecha_nacimiento').value, proceso: $('add-proceso').value,
+            fecha_nacimiento: $('add-fecha_nacimiento').value, proceso: procSel.join(', '),
             instrumento: $('add-instrumento').value, grado: $('add-grado').value,
             eps: $('add-eps').value.trim(), acudiente: $('add-acudiente-nombre').value.trim(),
             telefono_acud: $('add-acudiente-telefono').value.trim()
         };
         if (!d.nombres) return aviso("FALTA EL NOMBRE DEL ESTUDIANTE", 'error');
         if (!editStudent && !d.documento) return aviso("FALTA EL DOCUMENTO DEL ESTUDIANTE", 'error');
-        if (!d.proceso) return aviso("SELECCIONA EL PROCESO", 'error');
+        if (!d.proceso) return aviso("ESCOGE AL MENOS UN PROCESO", 'error');
         const editando = !!editStudent;
         const otro = d.documento && session.master.find(m => m !== editStudent && norm(m.documento) === norm(d.documento));
         if (otro) return aviso(`YA EXISTE ${nombreDe(otro)} CON ESE DOCUMENTO`, 'error');
@@ -808,7 +829,7 @@
         $('process-list-container').innerHTML = "";
         $('btn-process-wa').classList.add('hidden');
     }
-    const listaProceso = p => session.master.filter(m => norm(m.proceso) === norm(p)).sort(porInstrumento('apellidos'));
+    const listaProceso = p => session.master.filter(m => enProceso(m, p)).sort(porInstrumento('apellidos'));
 
     function renderProcessList() {
         const proceso = $('filter-process-select').value, box = $('process-list-container');
@@ -1070,7 +1091,7 @@
         if (n) $('pending-text').textContent = `${n} MARCADOS • ${descJornada(pend.meta)}`;
     }
 
-    const integrantesJornada = () => session.master.filter(m => norm(m.proceso) === norm(pend.meta.process)).sort(porInstrumento('nombres'));
+    const integrantesJornada = () => session.master.filter(m => enProceso(m, pend.meta.process)).sort(porInstrumento('nombres'));
 
     function renderList(secc) {
         listSection = secc;
@@ -1227,6 +1248,7 @@
         'share-student': b => shareStudentWA(session.master[b.dataset.i]),
         'edit-student': b => loadStudentForEdit(session.master[b.dataset.i]),
         'toggle-acud': toggleAcudiente,
+        'toggle-proc': b => toggleProc(b.dataset.p),
         'save-student': saveStudent,
         'delete-student': deleteStudent,
         'wa-grade': generateGradeWA,
