@@ -519,6 +519,7 @@
     const VER = "v13.8";
     const KEY_SESSION = 'atril_session';
     const KEY_PEND = 'atril_pendiente';
+    const MSG_INACTIVO = 'Tu acceso a Atril Digital está inactivo. Para activarlo, comunícate con el administrador.';
     const ESTADOS = ['PRESENTE', 'AUSENTE', 'RETARDO', 'EXCUSA'];
     const UMBRAL_AUSENCIAS = 2; // la alerta aparece desde la 2.ª ausencia del mes
     const DIAS_KEYS = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado', 'domingo'];
@@ -674,6 +675,10 @@
             await fetchData(true);
         } else {
             nav('screen-login');
+            try {
+                const m = localStorage.getItem('atril_msg');
+                if (m) { $('login-error').textContent = m; $('login-error').classList.remove('hidden'); localStorage.removeItem('atril_msg'); }
+            } catch (e) {}
         }
     });
 
@@ -692,7 +697,8 @@
                 const ok = await fetchData(false);
                 if (ok) { restore(); nav('screen-menu'); }
             } else {
-                $('login-error').textContent = d.message || d.error || "ERROR DE ACCESO";
+                const motivo = d.message || d.error || "ERROR DE ACCESO";
+                $('login-error').textContent = motivo.includes('INACTIVO') ? MSG_INACTIVO : motivo;
                 $('login-error').classList.remove('hidden');
             }
         } catch (e) { aviso("ERROR DE CONEXIÓN. REVISA TU INTERNET.", 'error'); }
@@ -717,7 +723,7 @@
                 return true;
             }
             if (d.red) { aviso("SIN CONEXIÓN: SE USAN LOS DATOS GUARDADOS", 'error'); if (!silencioso) loader(false); return !!(session.master && session.master.length); }
-            if (String(d.error || '').includes('NO AUTORIZADO')) { aviso(d.error, 'error'); setTimeout(() => cerrarSesion(true), 2500); return false; }
+            if (String(d.error || '').includes('NO AUTORIZADO')) { aviso(MSG_INACTIVO, 'error'); setTimeout(() => cerrarSesion(true, MSG_INACTIVO), 3500); return false; }
             aviso("ERROR AL CARGAR DATOS: " + errTxt(d, 'DESCONOCIDO'), 'error');
         } catch (e) {
             aviso("SIN CONEXIÓN: SE USAN LOS DATOS GUARDADOS", 'error');
@@ -751,13 +757,14 @@
         pintarPendiente();
     }
 
-    function cerrarSesion(forzado) {
+    function cerrarSesion(forzado, mensaje) {
         const n = pend ? Object.keys(pend.marks || {}).length : 0;
         if (!forzado) {
             const msg = n ? `Tienes ${n} marcaciones de asistencia SIN GUARDAR que se perderán.\n\n¿Cerrar sesión de todas formas?` : "¿Cerrar sesión?";
             if (!confirm(msg)) return;
         }
         ['atril_session', 'atril_pendiente', 'atril_v12.1', 'atril_v12.0', 'atril_v11.6', 'atril_rec_v12.1', 'atril_rec_v12.0'].forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+        if (mensaje) { try { localStorage.setItem('atril_msg', mensaje); } catch (e) {} }
         location.reload();
     }
 
